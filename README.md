@@ -31,10 +31,8 @@ Download an installer or portable build from the
 | Linux | `pigtail-v<version>-x86_64.AppImage`; make executable with `chmod +x` and run |
 | Portable | Extract the `.zip` or `.tar.gz` and run the binary |
 
-Windows installers are unsigned, so SmartScreen may show an “unrecognized app”
-warning. Choose **More info → Run anyway**. Use either the setup installer or
-MSI; Windows treats them as separate products. Setup offers installation for
-just your user or for all users.
+Use either the Windows setup installer or MSI. Windows treats them as separate
+products. Setup offers installation for just your user or for all users.
 
 Ubuntu 22.04 or newer (amd64) can also install through the shared
 [Rusty APT repository](https://github.com/rustypig91/rusty-apt) once configured:

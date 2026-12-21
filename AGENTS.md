@@ -24,7 +24,9 @@ changes here instead.
 - `crates/pigtail/src/plots.rs` owns device-aware plot tabs, draft previews,
   source routing, paced extraction/backfill and the shared sample budget.
 - `scripts/` contains native release builds and screenshot capture.
-- `.github/workflows/build.yml` defines platform builds and release publishing.
+- `.github/workflows/build.yml` defines platform builds. `.github/workflows/release.yml`
+  coordinates tag validation, Windows signing, verification and publication.
+  See [Windows signing and release rehearsals](docs/windows-signing.md).
 - `docs/receive-load-investigation.md` records receive-load analysis.
 
 Keep `serialcore` independent of GUI dependencies. Put rendering and UI
@@ -640,8 +642,9 @@ it does not move or uninstall the previous copy. If setup is run using another
 account's administrator credentials, the per-user destination belongs to that
 account. Launch setup normally to install into your own profile.
 
-Neither Windows installer is code-signed, so SmartScreen shows an
-"unrecognized app" warning on first run; choose "More info" → "Run anyway".
+The signed release workflow checks both installers, the Inno uninstaller,
+the standalone updater and each packaged copy of `pigtail.exe`. Earlier
+unsigned releases and ordinary development builds lack these signatures.
 Install one or the other, not both — Windows treats them as separate products
 and each keeps its own Add/Remove Programs entry.
 
@@ -889,12 +892,14 @@ and connections are preserved. Omit `--features demo` to run the normal app.
 
 The Ubuntu build job also builds this demo after packaging the normal app,
 captures its window under Xvfb with software rendering, and attaches
-`pigtail-screenshot.png` to the release on `v*` tag builds.
+`pigtail-screenshot.png` to the release on production tag builds.
 To build any branch manually, open Actions → build → Run workflow and choose
 the branch. All builds upload the packages and screenshot as
 artifacts on that workflow run, with a separate artifact for each platform.
-Only `v*` tag builds create a GitHub release, after both Linux and Windows
-builds succeed. APT publishing runs after the release succeeds.
+Only the exact Cargo version tag creates a GitHub release, after both builds
+and independent Windows verification succeed. A `v-test-<name>` tag signs
+and verifies the same packages without publishing. Store builds skip rehearsal
+tags. Pages and APT publication follow a successful production release.
 Every push to `main` and every pull request builds both platforms, runs workspace tests
 with all features, and uploads packages and the Linux screenshot to the workflow
 run. Pull requests do not require build labels. Feature-branch pushes build through
@@ -975,6 +980,27 @@ crates/pigtail/packaging/linux/build-appimage.sh \
     target/release/pigtail 0.2.0 .                      # .AppImage
 ```
 
+### Windows release validation
+
+The local Windows build and Actions share `scripts/package-windows.ps1`.
+Keep the standalone updater and every packaged copy byte-identical.
+On a clean Setup install, verify that `pigtail.exe` and `unins000.exe` are
+both in the install root. The updater uses that exact adjacent filename
+to select Setup updates and the registered InstallLocation to identify
+installation scope. Stage only the original nine release assets and
+check their hashes again after exercising the installers. Recheck the
+production tag against the run's commit immediately before publication.
+Test tag handling, signing boundaries and verification on Linux with
+`bash scripts/tests/test-release-version.sh`,
+`python3 scripts/tests/check-signing-workflow.py` (PyYAML and PowerShell)
+and `pwsh -NoProfile -File scripts/tests/test-windows-signing.ps1`.
+Windows PR jobs test Jsign session handling with a fake token and exercise
+WiX and Inno Setup with a disposable signing certificate. Use `-TestInstall`
+only on a disposable runner. It installs the test package for the current
+user to check registration and the installed uninstaller signature.
+Only reviewed tags may use the real certificate.
+Follow the [signing guide](docs/windows-signing.md) before approving a run.
+
 ### Microsoft Store MSIX
 
 #### Privacy policy publication
@@ -997,7 +1023,7 @@ a branch-only deployment restriction will block tag builds. No custom token or
 domain is required. Pages deployment replaces this repository's entire Pages
 site, so keep any future public pages under `docs/site` too.
 
-The existing build workflow calls the reusable policy workflow after its
+The Release workflow calls the reusable policy workflow after its
 `release` job succeeds, alongside APT publication. It publishes the policy from
 the released commit, and does not deploy on PRs, ordinary branch builds, or
 failed releases. This explicit call avoids relying on a `release` event, which
@@ -1104,8 +1130,9 @@ Rerunning the job replaces that run's artifact. The workflow also runs
 `scripts/tests/build-msix.Tests.ps1`, which simulates build and cleanup failures
 without Rust builds or SDK tools and checks relative output paths and caller
 environment/location restoration.
-Tag runs require the tag to match the workspace version. Existing EXE/MSI,
-portable and Linux packaging remains in the `build` workflow.
+Store tag runs require the tag to match the workspace version. The `build`
+workflow packages Linux and unsigned Windows builds. The `Release` workflow
+packages signed Windows builds for production and rehearsal tags.
 
 Before the first submission, test on Windows with a real serial device. From
 a Windows SDK Developer PowerShell, unpack a built package into a persistent
