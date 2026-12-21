@@ -32,9 +32,11 @@ function Start-Process {
         $path = $Matches[1]
     } elseif ($FilePath -like '*-setup.exe' -and ($ArgumentList -join ' ') -match '/DIR="([^"]+)"') {
         $path = $Matches[1]
-        if ($includeUninstaller) {
-            New-Item -ItemType File -Force "$path/unins000.exe" | Out-Null
+        if ($uninstaller) {
+            New-Item -ItemType File -Force "$path/$uninstaller" | Out-Null
         }
+        if ($changeBundle) { Set-Content -LiteralPath "bundles/$name.exe" 'changed after verification' }
+        if ($nestedApp) { $path = Join-Path $path 'bin' }
     } else { throw "Unexpected process $FilePath" }
     Set-Content -LiteralPath (New-Item -ItemType File -Force "$path/pigtail.exe").FullName 'signed app'
     return @{ ExitCode = 0 }
@@ -93,9 +95,21 @@ try {
     Set-Content -LiteralPath "bundles/$name.exe" 'different signed app'
     Expect-Failure $verify 'differs from standalone'
     Set-Content -LiteralPath "bundles/$name.exe" 'signed app'
-    $includeUninstaller = $false
+    $changeBundle = $false
+    $nestedApp = $false
+    $uninstaller = $null
     Expect-Failure $verify 'Expected exactly one unins'
-    $includeUninstaller = $true
+    foreach ($uninstaller in 'unins001.exe', 'other/unins000.exe') {
+        Expect-Failure $verify 'Expected unins000.exe'
+    }
+    $uninstaller = 'unins000.exe'
+    $nestedApp = $true
+    Expect-Failure $verify 'Expected pigtail.exe'
+    $nestedApp = $false
+    $changeBundle = $true
+    Expect-Failure $verify 'Asset changed'
+    $changeBundle = $false
+    Set-Content -LiteralPath "bundles/$name.exe" 'signed app'
     if (Test-Path release-assets) { throw 'Staged a failed build' }
     $verified.Clear()
     & $verify

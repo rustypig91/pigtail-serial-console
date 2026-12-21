@@ -892,7 +892,7 @@ and connections are preserved. Omit `--features demo` to run the normal app.
 
 The Ubuntu build job also builds this demo after packaging the normal app,
 captures its window under Xvfb with software rendering, and attaches
-`pigtail-screenshot.png` to the release on `v*` tag builds.
+`pigtail-screenshot.png` to the release on production tag builds.
 To build any branch manually, open Actions → build → Run workflow and choose
 the branch. All builds upload the packages and screenshot as
 artifacts on that workflow run, with a separate artifact for each platform.
@@ -984,6 +984,10 @@ crates/pigtail/packaging/linux/build-appimage.sh \
 
 The local Windows build and Actions share `scripts/package-windows.ps1`.
 Keep the standalone updater and every packaged copy byte-identical.
+On a clean Setup install, verify that `pigtail.exe` and `unins000.exe` are
+both in the install root. The updater uses that exact adjacent filename
+to select Setup updates. Stage only the original nine release assets and
+check their hashes again after exercising the installers.
 Test tag handling, signing boundaries and verification on Linux with
 `bash scripts/tests/test-release-version.sh`,
 `python3 scripts/tests/check-signing-workflow.py` (PyYAML and PowerShell)
@@ -1122,8 +1126,9 @@ Rerunning the job replaces that run's artifact. The workflow also runs
 `scripts/tests/build-msix.Tests.ps1`, which simulates build and cleanup failures
 without Rust builds or SDK tools and checks relative output paths and caller
 environment/location restoration.
-Tag runs require the tag to match the workspace version. Existing EXE/MSI,
-portable and Linux packaging remains in the `build` workflow.
+Store tag runs require the tag to match the workspace version. The `build`
+workflow packages Linux and unsigned Windows builds. The `Release` workflow
+packages signed Windows builds for production and rehearsal tags.
 
 Before the first submission, test on Windows with a real serial device. From
 a Windows SDK Developer PowerShell, unpack a built package into a persistent

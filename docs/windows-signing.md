@@ -79,11 +79,14 @@ uninstaller cache. The updater keeps its existing filenames and digest checks.
 
 [Verification](../scripts/verify-windows-signatures.ps1) runs without signing
 access on a fresh Windows runner. It checks signatures before running Setup or
-extracting the MSI, verifies the installed uninstaller and compares the SHA-256
-of every packaged app with the standalone EXE. SignTool warnings, missing
-timestamps, unexpected signers, mismatched apps and incomplete or extra assets
-block publication. Retry failed jobs after resolving the cause. Never substitute
-an unsigned build.
+extracting the MSI and compares the SHA-256 of every packaged app with the
+standalone EXE. A fresh Setup installation must place signed `pigtail.exe` and
+`unins000.exe` together in the install directory so the updater recognizes it.
+The verifier records the SHA-256 of each release asset before running the
+installers and checks the staged copies against those hashes before upload.
+SignTool warnings, missing timestamps, unexpected signers, mismatched apps and
+incomplete or extra input assets block publication. Retry failed jobs after
+resolving the cause. Never substitute an unsigned build.
 
 When updating Jsign, review its session cache format, update the version and
 SHA-256 together and rerun the fake-session test. WiX and Inno downloads also

@@ -14,9 +14,12 @@ function Assert-Signed([string]$Path) {
     Write-Host "Verified $Path"
 }
 
-function Find-One([string]$Directory, [string]$Filter) {
-    $files = @(Get-ChildItem -LiteralPath $Directory -Recurse -File -Filter $Filter)
+function Find-One([string]$Directory, [string]$Filter, [string]$RootFile) {
+    $files = @(Get-ChildItem -LiteralPath $Directory -Recurse -Force -File -Filter $Filter)
     if ($files.Count -ne 1) { throw "Expected exactly one $Filter in $Directory" }
+    if ($RootFile -and $files[0].FullName -ne (Join-Path $Directory $RootFile)) {
+        throw "Expected $RootFile directly in $Directory"
+    }
     return $files[0].FullName
 }
 
@@ -30,11 +33,10 @@ function Assert-Assets([string]$Directory, [string[]]$Names) {
     }
 }
 
-function Assert-App([string]$Directory) {
-    $app = Find-One $Directory 'pigtail.exe'
-    Assert-Signed $app
-    if ((Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $appHash) {
-        throw "Packaged application differs from standalone executable: $app"
+function Assert-App([string]$App) {
+    Assert-Signed $App
+    if ((Get-FileHash -LiteralPath $App -Algorithm SHA256).Hash -ne $appHash) {
+        throw "Packaged application differs from standalone executable: $App"
     }
 }
 
@@ -56,6 +58,8 @@ Assert-Assets linux-assets @(
     "pigtail-v$version-x86_64.AppImage", 'pigtail-screenshot.png'
 )
 Assert-Assets bundles @("$name.exe", "$name.zip", "$name.msi", $setupName)
+# Capture the exact inputs before running either installer on this runner.
+$assets = Get-ChildItem -LiteralPath 'bundles', 'linux-assets' -File -Force | Get-FileHash -Algorithm SHA256
 $setup = (Resolve-Path -LiteralPath "bundles/$setupName").Path
 $msi = (Resolve-Path -LiteralPath "bundles/$name.msi").Path
 Assert-Signed $setup
@@ -68,20 +72,29 @@ $portable = Join-Path $work 'portable'
 Expand-Archive -LiteralPath "bundles/$name.zip" -DestinationPath $portable
 Assert-Assets "$portable/$name" @('pigtail.exe', 'README.md', 'LICENSE')
 if (@(Get-ChildItem -LiteralPath $portable -Force).Count -ne 1) { throw 'Unexpected ZIP contents' }
-Assert-App $portable
+Assert-App (Join-Path $portable "$name/pigtail.exe")
 
 $layout = Join-Path $work 'msi'
 $process = Start-Process msiexec.exe -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$layout`"" -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "MSI extraction failed ($($process.ExitCode))" }
-Assert-App $layout
+Assert-App (Find-One $layout 'pigtail.exe')
 
 $installed = Join-Path $work 'installed'
 $process = Start-Process $setup -Wait -PassThru -ArgumentList @(
     '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installed`""
 )
 if ($process.ExitCode -ne 0) { throw "Inno installation failed ($($process.ExitCode))" }
-Assert-App $installed
-Assert-Signed (Find-One $installed 'unins*.exe')
+# The updater identifies Setup installations by unins000.exe beside pigtail.exe.
+Assert-App (Find-One $installed 'pigtail.exe' -RootFile 'pigtail.exe')
+Assert-Signed (Find-One $installed 'unins*.exe' -RootFile 'unins000.exe')
 
-New-Item -ItemType Directory -Path release-assets | Out-Null
-Copy-Item -Path 'bundles/*', 'linux-assets/*' -Destination release-assets
+# Keep the staging directory beside its destination so the final rename cannot
+# merge the verified files into an existing release-assets directory.
+$stage = New-Item -ItemType Directory -Path "staging-$([guid]::NewGuid())"
+foreach ($asset in $assets) {
+    $copy = Copy-Item -LiteralPath $asset.Path -Destination $stage.FullName -PassThru
+    if ((Get-FileHash -LiteralPath $copy.FullName -Algorithm SHA256).Hash -ne $asset.Hash) {
+        throw "Asset changed during verification: $($asset.Path)"
+    }
+}
+Rename-Item -LiteralPath $stage.FullName -NewName 'release-assets'
