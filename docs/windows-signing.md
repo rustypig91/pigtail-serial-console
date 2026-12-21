@@ -12,6 +12,9 @@ real Certum signatures.
 Other `v*` tags fail validation. PR, main, local and manual branch builds
 produce unsigned packages. The [Store workflow](../.github/workflows/store.yml)
 skips rehearsal tags and keeps its unsigned MSIX separate for Partner Center.
+Immediately before publication, the workflow looks up the production tag
+again. A missing tag, changed commit or failed lookup stops publication.
+Keep tag protections enabled through publication.
 
 ## Configure GitHub before the first rehearsal
 
@@ -81,7 +84,8 @@ uninstaller cache. The updater keeps its existing filenames and digest checks.
 access on a fresh Windows runner. It checks signatures before running Setup or
 extracting the MSI and compares the SHA-256 of every packaged app with the
 standalone EXE. A fresh Setup installation must place signed `pigtail.exe` and
-`unins000.exe` together in the install directory so the updater recognizes it.
+`unins000.exe` together in the install directory. The per-user uninstall
+entry must record that directory under the AppId used by the updater.
 The verifier records the SHA-256 of each release asset before running the
 installers and checks the staged copies against those hashes before upload.
 SignTool warnings, missing timestamps, unexpected signers, mismatched apps and

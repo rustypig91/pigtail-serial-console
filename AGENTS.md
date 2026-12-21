@@ -986,15 +986,19 @@ The local Windows build and Actions share `scripts/package-windows.ps1`.
 Keep the standalone updater and every packaged copy byte-identical.
 On a clean Setup install, verify that `pigtail.exe` and `unins000.exe` are
 both in the install root. The updater uses that exact adjacent filename
-to select Setup updates. Stage only the original nine release assets and
-check their hashes again after exercising the installers.
+to select Setup updates and the registered InstallLocation to identify
+installation scope. Stage only the original nine release assets and
+check their hashes again after exercising the installers. Recheck the
+production tag against the run's commit immediately before publication.
 Test tag handling, signing boundaries and verification on Linux with
 `bash scripts/tests/test-release-version.sh`,
 `python3 scripts/tests/check-signing-workflow.py` (PyYAML and PowerShell)
 and `pwsh -NoProfile -File scripts/tests/test-windows-signing.ps1`.
 Windows PR jobs test Jsign session handling with a fake token and exercise
-WiX and Inno Setup with a disposable signing certificate. Those test packages
-stay in temporary storage. Only reviewed tags may use the real certificate.
+WiX and Inno Setup with a disposable signing certificate. Use `-TestInstall`
+only on a disposable runner. It installs the test package for the current
+user to check registration and the installed uninstaller signature.
+Only reviewed tags may use the real certificate.
 Follow the [signing guide](docs/windows-signing.md) before approving a run.
 
 ### Microsoft Store MSIX

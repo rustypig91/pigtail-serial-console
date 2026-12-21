@@ -32,6 +32,7 @@ function Start-Process {
         $path = $Matches[1]
     } elseif ($FilePath -like '*-setup.exe' -and ($ArgumentList -join ' ') -match '/DIR="([^"]+)"') {
         $path = $Matches[1]
+        $script:setupDir = $path
         if ($uninstaller) {
             New-Item -ItemType File -Force "$path/$uninstaller" | Out-Null
         }
@@ -48,6 +49,15 @@ function Get-AuthenticodeSignature($LiteralPath) {
         Status = 'Valid'
         TimeStamperCertificate = $timestamp
         SignerCertificate = @{ Thumbprint = $signer }
+    }
+}
+function Get-ItemPropertyValue($LiteralPath, $Name) {
+    if ($LiteralPath -ne 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{374D0E66-90B2-4055-A852-0AF51237DA44}_is1' -or
+        $Name -ne 'InstallLocation') { throw 'Unexpected Setup registration lookup' }
+    switch ($registration) {
+        'missing' { return $null }
+        'wrong' { return (Join-Path $script:setupDir 'other') }
+        'valid' { return $script:setupDir.ToUpperInvariant() + [IO.Path]::DirectorySeparatorChar }
     }
 }
 
@@ -97,6 +107,7 @@ try {
     Set-Content -LiteralPath "bundles/$name.exe" 'signed app'
     $changeBundle = $false
     $nestedApp = $false
+    $registration = 'valid'
     $uninstaller = $null
     Expect-Failure $verify 'Expected exactly one unins'
     foreach ($uninstaller in 'unins001.exe', 'other/unins000.exe') {
@@ -106,6 +117,10 @@ try {
     $nestedApp = $true
     Expect-Failure $verify 'Expected pigtail.exe'
     $nestedApp = $false
+    foreach ($registration in 'missing', 'wrong') {
+        Expect-Failure $verify 'Setup registration'
+    }
+    $registration = 'valid'
     $changeBundle = $true
     Expect-Failure $verify 'Asset changed'
     $changeBundle = $false

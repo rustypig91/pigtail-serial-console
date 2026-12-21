@@ -36,6 +36,30 @@ assert "sign-windows" in jobs["assemble"]["needs"]
 assert [name for name, job in jobs.items() if "environment" in job] == ["sign-windows"]
 assert [name for name, job in jobs.items()
         if job.get("permissions", {}).get("contents") == "write"] == ["release"]
+
+# A release can spend hours waiting for signing approval. Check the live tag
+# again immediately before publication, including on a release-only retry.
+guard, publish = jobs["release"]["steps"][-2:]
+assert "softprops/action-gh-release@" in publish["uses"]
+assert publish["with"]["target_commitish"] == "${{ github.sha }}"
+with tempfile.TemporaryDirectory() as temp:
+    gh = Path(temp) / "gh"
+    gh.write_text("""#!/bin/bash
+[[ "$*" == "api repos/test/repo/commits/refs/tags/v1.2.3 --jq .sha" ]] || exit 2
+[[ -n "$LIVE_SHA" ]] || exit 1
+echo "$LIVE_SHA"
+""")
+    gh.chmod(0o755)
+    for live in ("original", "moved", ""):
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", guard["run"]],
+            env={**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"],
+                 "GITHUB_REPOSITORY": "test/repo", "GITHUB_REF": "refs/tags/v1.2.3",
+                 "GITHUB_SHA": "original", "LIVE_SHA": live},
+            capture_output=True,
+        )
+        assert (result.returncode == 0) == (live == "original"), result
+
 job = jobs["sign-windows"]
 assert job["environment"] == "windows-signing"
 steps = job["steps"]

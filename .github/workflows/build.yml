@@ -111,7 +111,7 @@ jobs:
       - name: Exercise Windows signing with a disposable certificate
         if: runner.os == 'Windows' && github.event_name == 'pull_request'
         shell: pwsh
-        run: ./scripts/tests/test-windows-package.ps1
+        run: ./scripts/tests/test-windows-package.ps1 -TestInstall
 
       - name: Package Linux archive and standalone updater
         if: runner.os == 'Linux'

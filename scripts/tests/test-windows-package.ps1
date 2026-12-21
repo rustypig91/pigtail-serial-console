@@ -1,5 +1,6 @@
 # Exercise the real Inno callback (including its temporary filenames) and WiX
 # with an untrusted, throwaway key. The resulting packages are never uploaded.
+param([switch]$TestInstall)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $scripts = Split-Path $PSScriptRoot
@@ -24,6 +25,13 @@ if ($LASTEXITCODE) { throw "Fixture signing failed for $Path" }
     if ((Get-FileHash -LiteralPath $source).Hash -ne $before) { throw 'Modified original app' }
     $packages = @(Get-ChildItem "$work/packages" -File)
     if ($packages.Count -ne 4) { throw 'Incomplete Windows package set' }
+    if ($TestInstall) {
+        # Only on a disposable runner. Check the uninstaller that Setup actually installs.
+        $setup = Join-Path $work "packages/pigtail-v$env:VERSION-x86_64-setup.exe"
+        $installed = Join-Path $work 'installed'
+        & "$scripts/install-setup-for-verification.ps1" -Setup $setup -Installed $installed
+        $packages += Get-Item -LiteralPath "$installed/pigtail.exe", "$installed/unins000.exe"
+    }
     foreach ($file in $packages) {
         if ($file.Extension -eq '.zip') { continue }
         $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName

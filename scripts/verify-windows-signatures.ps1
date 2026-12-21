@@ -80,10 +80,7 @@ if ($process.ExitCode -ne 0) { throw "MSI extraction failed ($($process.ExitCode
 Assert-App (Find-One $layout 'pigtail.exe')
 
 $installed = Join-Path $work 'installed'
-$process = Start-Process $setup -Wait -PassThru -ArgumentList @(
-    '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installed`""
-)
-if ($process.ExitCode -ne 0) { throw "Inno installation failed ($($process.ExitCode))" }
+& "$PSScriptRoot/install-setup-for-verification.ps1" -Setup $setup -Installed $installed
 # The updater identifies Setup installations by unins000.exe beside pigtail.exe.
 Assert-App (Find-One $installed 'pigtail.exe' -RootFile 'pigtail.exe')
 Assert-Signed (Find-One $installed 'unins*.exe' -RootFile 'unins000.exe')

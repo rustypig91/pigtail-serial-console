@@ -133,10 +133,22 @@ jobs:
           name: pigtail-release-assets-${{ github.run_id }}
           path: release-assets
 
+      - name: Confirm the release tag still points to the verified commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag $GITHUB_REF no longer points to $GITHUB_SHA"
+            exit 1
+          fi
+
       - name: Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
+          target_commitish: ${{ github.sha }}
           name: "Rusty's Pigtail - Serial Terminal ${{ github.ref_name }}"
           generate_release_notes: true
           draft: false
