@@ -19,6 +19,10 @@
 #define AppExeName "pigtail.exe"
 
 [Setup]
+#ifdef PigtailSign
+SignTool=pigtail
+SignedUninstaller=yes
+#endif
 ; Deliberately not the MSI's UpgradeCode: Windows must treat the two installer
 ; formats as separate products rather than upgrades of one another.
 AppId={{374D0E66-90B2-4055-A852-0AF51237DA44}

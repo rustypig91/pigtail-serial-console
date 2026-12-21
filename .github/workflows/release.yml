@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-version:
+    if: startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      publish: ${{ steps.tag.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate release tag or select a non-publishing rehearsal
+        id: tag
+        run: bash scripts/release-version.sh | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  build:
+    needs: verify-version
+    uses: ./.github/workflows/build.yml
+    with:
+      release_version: ${{ needs.verify-version.outputs.version }}
+
+  sign-windows:
+    needs: [verify-version, build]
+    runs-on: windows-latest
+    environment: windows-signing
+    timeout-minutes: 30
+    outputs:
+      thumbprint: ${{ steps.login.outputs.thumbprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download and verify Jsign
+        shell: pwsh
+        run: ./scripts/install-jsign.ps1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pigtail-windows-payload-${{ github.run_id }}
+          path: payload
+      # Only this step receives long-lived credentials, including on rehearsals.
+      - name: Open a temporary SimplySign session
+        id: login
+        shell: pwsh
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_TOTP_SECRET: ${{ secrets.CERTUM_TOTP_SECRET }}
+          CERTUM_THUMBPRINT: ${{ vars.CERTUM_THUMBPRINT }}
+        run: |
+          if (!$env:CERTUM_EMAIL -or !$env:CERTUM_TOTP_SECRET -or $env:CERTUM_THUMBPRINT -notmatch '^[0-9a-f]{40}$') {
+            throw 'Check the windows-signing environment secrets and certificate thumbprint'
+          }
+          $cache = Join-Path $env:RUNNER_TEMP 'pigtail-jsign'
+          New-Item -ItemType Directory -Path $cache -ErrorAction Stop | Out-Null
+          $jar = Join-Path $env:RUNNER_TEMP jsign.jar
+          & java "-Djsign.cachedir=$cache" --class-path $jar scripts/CertumLogin.java *> $null
+          if ($LASTEXITCODE) { throw 'Could not open the Certum signing session' }
+          "thumbprint=$env:CERTUM_THUMBPRINT" >> $env:GITHUB_OUTPUT
+      - name: Sign the app, package it and sign both installers
+        shell: pwsh
+        env:
+          CERTUM_THUMBPRINT: ${{ steps.login.outputs.thumbprint }}
+          PIGTAIL_VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'release-tools'
+          ./scripts/install-windows-tools.ps1 -ToolDir $tools
+          ./scripts/package-windows.ps1 -Version $env:PIGTAIL_VERSION -ToolDir $tools `
+            -Executable payload/pigtail.exe -OutputDir bundles -SignScript ./scripts/sign-windows.ps1
+      - name: Delete the signing session before uploading any artifacts
+        if: always()
+        shell: pwsh
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'pigtail-jsign'
+          if (Test-Path -LiteralPath $cache) {
+            Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction Stop
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pigtail-windows-bundles-${{ github.run_id }}
+          overwrite: true
+          if-no-files-found: error
+          path: bundles/*
+
+  # Install and inspect the actual packages on a clean runner without signing access.
+  assemble:
+    needs: [verify-version, sign-windows]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pigtail-windows-bundles-${{ github.run_id }}
+          path: bundles
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pigtail-v${{ needs.verify-version.outputs.version }}-x86_64-unknown-linux-gnu-build-${{ github.run_id }}
+          path: linux-assets
+      - name: Verify Authenticode signatures and assemble release assets
+        shell: pwsh
+        env:
+          CERTUM_THUMBPRINT: ${{ needs.sign-windows.outputs.thumbprint }}
+          PIGTAIL_VERSION: ${{ needs.verify-version.outputs.version }}
+        run: ./scripts/verify-windows-signatures.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pigtail-release-assets-${{ github.run_id }}
+          overwrite: true
+          if-no-files-found: error
+          path: release-assets/*
+
+  # Default success() gating also blocks releases on failed, cancelled, or skipped jobs.
+  release:
+    needs: [verify-version, assemble]
+    if: needs.verify-version.outputs.publish == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download verified release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pigtail-release-assets-${{ github.run_id }}
+          path: release-assets
+
+      - name: Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "Rusty's Pigtail - Serial Terminal ${{ github.ref_name }}"
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: release-assets/**/*
+
+  publish-privacy-policy:
+    needs: [verify-version, release]
+    if: needs.verify-version.outputs.publish == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/privacy-policy.yml
+
+  publish-apt:
+    needs: [verify-version, release]
+    if: needs.verify-version.outputs.publish == 'true'
+    runs-on: ubuntu-22.04
+    permissions: {}
+    steps:
+      - name: Request shared APT reconciliation
+        env:
+          GH_TOKEN: ${{ secrets.APT_PUBLISH_TOKEN }}
+        run: gh api --method POST repos/rustypig91/rusty-apt/actions/workflows/publish-apt.yml/dispatches -f ref=main
